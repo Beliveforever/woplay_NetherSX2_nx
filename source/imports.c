@@ -63,17 +63,41 @@ FILE *stderr_ptr = (FILE *)&fake_sF[2][0];
 // small local shims (the long tail; the heavy lifting is in libc_shim/pthr/egl)
 // ---------------------------------------------------------------------------
 
+#ifdef WOPLAY_MODULE
+#include "../../GBAStationEX/tools/cores/native/native_game.h"
+static int host_priority(int prio) {
+  return prio < 3 ? 0 : prio > 6 ? 4 : prio - 2;
+}
+static void host_vlog(int prio, const char *tag, const char *fmt, va_list args) {
+  const int severity = host_priority(prio);
+  if (fmt && woplay_core_log_enabled(severity)) {
+    char line[1024];
+    vsnprintf(line, sizeof(line), fmt, args);
+    woplay_core_log(severity, tag ? tag : "ps2", line);
+  }
+}
+#endif
+
 int __android_log_print(int prio, const char *tag, const char *fmt, ...) {
-  (void)prio; (void)tag; (void)fmt;
+#ifdef WOPLAY_MODULE
+  va_list args;
+  va_start(args, fmt);
+  host_vlog(prio, tag, fmt, args);
+  va_end(args);
+#endif
   return 0;
 }
 
 static int __android_log_write_fake(int prio, const char *tag, const char *text) {
-  (void)prio; (void)tag; (void)text;
+#ifdef WOPLAY_MODULE
+  if (text) woplay_core_log(host_priority(prio), tag ? tag : "ps2", text);
+#endif
   return 0;
 }
 static int __android_log_vprint_fake(int prio, const char *tag, const char *fmt, va_list va) {
-  (void)prio; (void)tag; (void)fmt; (void)va;
+#ifdef WOPLAY_MODULE
+  host_vlog(prio, tag, fmt, va);
+#endif
   return 0;
 }
 

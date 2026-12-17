@@ -1,3 +1,6 @@
+#if defined(__SWITCH__) && !defined(__SWITCH2__)
+#include "../../../GBAStationEX/tools/cores/native/nx_module.h"
+#endif
 /* vk.c -- Vulkan (Mesa NVK) bridge. See vk.h for the why.
  *
  * Three functional shims sit between the core and NVK:
@@ -656,6 +659,9 @@ vkCreateSwapchainKHR_shim(VkDevice device,
     reset_tracked_swapchain();
     tracked_swapchain = *out;
     tracked_swapchain_extent = create_info->imageExtent;
+#ifdef WOPLAY_MODULE
+    wo_nx_surface(create_info->imageFormat, create_info->imageExtent.width, create_info->imageExtent.height);
+#endif
     tracked_swapchain_lsfg_compatible = compatible;
     __atomic_store_n(&lsfg_runtime_available, compatible, __ATOMIC_RELEASE);
   }
@@ -776,7 +782,7 @@ static int lsfg_try_create(VkQueue queue) {
 }
 
 static VkResult VKAPI_CALL
-vkQueuePresentKHR_shim(VkQueue q, const VkPresentInfoKHR *pi) {
+present_game(VkQueue q, const VkPresentInfoKHR *pi) {
   ++vk_present_count;
 #ifdef NETHERSX2_VK_DIAGNOSTIC
   if (vk_present_count <= 4)
@@ -853,6 +859,18 @@ vkQueuePresentKHR_shim(VkQueue q, const VkPresentInfoKHR *pi) {
 }
 
 // memory-budget override (the black-screen fix -- see file header).
+static VkResult VKAPI_CALL vkQueuePresentKHR_shim(VkQueue q, const VkPresentInfoKHR *pi) {
+  VkResult result = present_game(q, pi);
+#ifdef WOPLAY_MODULE
+  uint32_t family;
+  if (result == VK_SUCCESS && pi && pi->swapchainCount == 1 &&
+      pi->pSwapchains[0] == tracked_swapchain && find_queue_family(q, &family))
+    wo_nx_present(tracked_instance, tracked_physical_device, tracked_device, q, family,
+                  (unsigned long long)tracked_swapchain, (void (*)(void))vkGetInstanceProcAddr);
+#endif
+  return result;
+}
+
 static PFN_vkGetPhysicalDeviceMemoryProperties2 real_memprops2 = NULL;
 static void VKAPI_CALL
 vkGetPhysicalDeviceMemoryProperties2_shim(VkPhysicalDevice pd,

@@ -1,3 +1,6 @@
+#if defined(__SWITCH__) && !defined(__SWITCH2__)
+#include "../../GBAStationEX/tools/cores/native/nx_module.h"
+#endif
 /* main.c
  *
  * This software may be modified and distributed under the terms
@@ -706,7 +709,11 @@ static void pad_load_bindings(void) {
   for (int player = 0; player < MAX_CONTROLLERS; player++) {
     PadConfig *config = &g_pad_config[player];
     for (unsigned i = 0; i < NUM_PS2_BUTTONS; i++) {
-      const char *binding = pad_pref_string(player, ps2_buttons[i].key,
+      const char *binding =
+#ifdef WOPLAY_MODULE
+          player == 0 ? ps2_buttons[i].def :
+#endif
+          pad_pref_string(player, ps2_buttons[i].key,
                                             ps2_buttons[i].def);
       if (ps2_buttons[i].bind == PB_ANALOG) {
         config->analog_combo = combo_to_hid(binding);
@@ -725,6 +732,12 @@ static void pad_load_bindings(void) {
     config->right_stick.src = stick_src_from_tok(pad_pref_string(player, "RightStick", "RStick"));
     config->right_stick.invX = pad_pref_bool(player, "RightStickInvertX", false);
     config->right_stick.invY = pad_pref_bool(player, "RightStickInvertY", false);
+#ifdef WOPLAY_MODULE
+    if (player == 0) {
+      config->left_stick = (PadStick){.src = 0};
+      config->right_stick = (PadStick){.src = 1};
+    }
+#endif
     int deadzone = pad_pref_int(player, "Deadzone", 10);
     if (deadzone < 0) deadzone = 0;
     if (deadzone > 90) deadzone = 90;
@@ -1077,7 +1090,13 @@ static void quick_menu_refresh_cheats(void) {
     return;
   }
   snprintf(g_quick_cheat_path, sizeof(g_quick_cheat_path),
-           CHEATS_DIR "/%08X.pnach", crc);
+           "%s/%08X.pnach",
+#ifdef WOPLAY_MODULE
+           wo_cheat_dir(),
+#else
+           CHEATS_DIR,
+#endif
+           crc);
   g_quick_cheat_load_ok = nx_cheat_load(g_quick_cheat_path, &g_quick_cheats);
   if (g_quick_menu_cheat_selection > (int)g_quick_cheats.count)
     g_quick_menu_cheat_selection = (int)g_quick_cheats.count;
@@ -1758,6 +1777,14 @@ static void update_gamepads(void) {
   for (int player = 0; player < g_controller_count; player++)
     padUpdate(&g_pads[player]);
   const u64 menu_down = padGetButtons(&g_pads[0]);
+#ifdef WOPLAY_MODULE
+  if (wo_nx_paused()) {
+    turbo_set_active(0);
+    g_turbo_blocked = 1;
+    // Preserve the last virtual button state for the release diff after resume.
+    return;
+  }
+#else
   const u64 menu_pressed = menu_down & ~g_pad_previous[0];
   if (quick_menu_update(menu_down, menu_pressed)) {
     turbo_set_active(0);
@@ -1766,6 +1793,7 @@ static void update_gamepads(void) {
       g_pad_previous[player] = padGetButtons(&g_pads[player]);
     return;
   }
+#endif
   int turbo_down = g_turbo_combo && (menu_down & g_turbo_combo) == g_turbo_combo;
   if (g_turbo_blocked) {
     if (!turbo_down) g_turbo_blocked = 0;
@@ -1775,10 +1803,21 @@ static void update_gamepads(void) {
   for (int player = 0; player < g_controller_count; player++) {
     PadState *pad = &g_pads[player];
     PadConfig *config = &g_pad_config[player];
+#ifdef WOPLAY_MODULE
+    const u64 down = player == 0 ? wo_nx_buttons(padGetButtons(pad)) : padGetButtons(pad);
+#else
     const u64 down = padGetButtons(pad);
+#endif
     const u64 changed = down ^ g_pad_previous[player];
-    const HidAnalogStickState ls = padGetStickPos(pad, 0);
-    const HidAnalogStickState rs = padGetStickPos(pad, 1);
+    HidAnalogStickState ls = padGetStickPos(pad, 0);
+    HidAnalogStickState rs = padGetStickPos(pad, 1);
+#ifdef WOPLAY_MODULE
+    if (player == 0) {
+      const HidAnalogStickState left = ls, right = rs;
+      wo_nx_stick(0, menu_down, left.x, left.y, right.x, right.y, &ls.x, &ls.y);
+      wo_nx_stick(1, menu_down, left.x, left.y, right.x, right.y, &rs.x, &rs.y);
+    }
+#endif
     const bool sticks_changed = pad_sticks_changed(player, ls, rs);
     if (nl.setPadValue) {
       for (int i = 0; i < config->bind_count; i++) {
@@ -1870,7 +1909,67 @@ static void update_touch(void) {
   }
 }
 
+#ifdef WOPLAY_MODULE
+static const char* nx_path(const char* path) {
+  return !strncmp(path, "sdmc:", 5) ? path + 5 : path;
+}
+
+static void woplay_refresh(void) {
+  unsigned occupied = 0;
+  DIR* dir = opendir(wo_state_dir());
+  if (dir) {
+    struct dirent* file;
+    while ((file = readdir(dir))) {
+      size_t n = strlen(file->d_name);
+      if (n < 7 || strcmp(file->d_name + n - 4, ".p2s")) continue;
+      for (int slot = 0; slot < 10; ++slot) {
+        char suffix[16];
+        snprintf(suffix, sizeof(suffix), ".%02d.p2s", slot);
+        if (!strcmp(file->d_name + n - 7, suffix)) occupied |= 1u << slot;
+      }
+    }
+    closedir(dir);
+  }
+  wo_nx_slots(10, occupied);
+  quick_menu_refresh_cheats();
+  struct WoMenuItem list[NX_CHEAT_MAX_ENTRIES] = {0};
+  for (unsigned i = 0; i < g_quick_cheats.count; ++i) {
+    const NxCheatEntry* entry = &g_quick_cheats.entries[i];
+    list[i] = (struct WoMenuItem){entry->name, entry->enabled_count > 0, (int)i};
+  }
+  wo_nx_cheats(list, g_quick_cheats.count);
+}
+
+static void woplay_poll(void) {
+  int index;
+  int action = wo_nx_action(&index);
+  switch (action) {
+    case WoExit: g_quick_menu_exit_requested = 1; break;
+    case WoReset: case WoRestart: nl.resetVM(fake_env, NATIVE_CLASS); break;
+    case WoSave: nl.saveStateSlot(fake_env, NATIVE_CLASS, index - 1); break;
+    case WoLoad: nl.loadStateSlot(fake_env, NATIVE_CLASS, index - 1); break;
+    case WoCheat:
+      if ((unsigned)index < g_quick_cheats.count)
+        quick_menu_set_cheat_enabled(index, !g_quick_cheats.entries[index].enabled_count);
+      break;
+  }
+  static uint32_t crc;
+  static int refresh;
+  const uint32_t current = __atomic_load_n(&g_game_crc, __ATOMIC_ACQUIRE);
+  if (action || crc != current || refresh == 0) {
+    crc = current;
+    woplay_refresh();
+    refresh = 120;
+  } else --refresh;
+}
+#endif
+
 int main(void) {
+#ifdef WOPLAY_MODULE
+  if (wo_nx_open("nethersx2") != 1) return 1;
+  mkdir(CACHE_DIR, 0777);
+  mkdir(wo_cheat_dir(), 0777);
+#endif
   extern int crash_in_progress(void);
 #if defined(USE_VULKAN) && defined(NETHERSX2_VK_DIAGNOSTIC)
   unlink(DATA_ROOT "/nethersx2-exception.log");
@@ -1894,7 +1993,20 @@ int main(void) {
 #endif
   // The launcher and overlay both manage this fixed directory. Override stale
   // 1.2.1 configs which incorrectly pointed the core at resources/.
+#ifdef WOPLAY_MODULE
+  prefs_set_string("Folders/Bios", BIOS_DIR);
+  prefs_set_string("Folders/MemoryCards", nx_path(wo_save_dir()));
+  prefs_set_string("Folders/Savestates", nx_path(wo_state_dir()));
+  prefs_set_string("Folders/Cheats", nx_path(wo_cheat_dir()));
+  prefs_set_string("EmuCore/DiscPath", nx_path(wo_rom()));
+  prefs_set_bool("Wrapper/BootBIOS", false);
+  prefs_set_string("Wrapper/CoreSo", "/WoPlay/modules/nethersx2/libemucore.so");
+  prefs_set_float("EmuCore/GS/upscale_multiplier", atof(wo_option("Resolution", "1")));
+  prefs_set_bool("EmuCore/GS/OsdShowFPS", !strcmp(wo_option("ShowFPS", "0"), "1"));
+  prefs_set_bool("Wrapper/LSFGEnabled", !strcmp(wo_option("LSFG", "0"), "1"));
+#else
   prefs_set_string("Folders/Cheats", CHEATS_DIR);
+#endif
   prefs_set_bool("EmuCore/EnableCheats", true);
   // Enforce Casual mode and require complete credentials before startup.
   prefs_set_bool("Achievements/ChallengeMode", false);
@@ -2067,10 +2179,14 @@ int main(void) {
         cpu_boost(0);
         boosting = 0;
       }
+      #ifdef WOPLAY_MODULE
+      if (g_quick_menu_ready) woplay_poll();
+#else
       if (!quick_menu_hint_shown && frame_count >= 300) {
         quick_menu_status("Quick menu: L + R + Plus");
         quick_menu_hint_shown = 1;
       }
+#endif
     }
 
     update_gamepads();
@@ -2087,6 +2203,9 @@ int main(void) {
 
   const int has_next_load = envHasNextLoad();
   const char *launcher_path = prefs_get_string("Wrapper/LauncherPath", "");
+#ifdef WOPLAY_MODULE
+  if (!wo_nx_active())
+#endif
   if (g_quick_menu_exit_requested && has_next_load && launcher_path[0])
     envSetNextLoad(launcher_path, launcher_path);
 
@@ -2126,6 +2245,9 @@ int main(void) {
   if (g_net_ready && !storage_socket)
     socketExit();
   g_net_ready = 0;
+#ifdef WOPLAY_MODULE
+  wo_nx_close(g_quick_menu_ready ? NULL : "NetherSX2 failed to start");
+#endif
   extern void NX_NORETURN __libnx_exit(int rc);
   __libnx_exit(0);
   return 0;

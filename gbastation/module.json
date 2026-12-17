@@ -1,0 +1,31 @@
+{
+  "id": "nethersx2",
+  "name": "NetherSX2",
+  "nro": "nethersx2.nro",
+  "version": "1.0.5",
+  "settings": "../../config/cores/nethersx2/settings.json",
+  "system_dir": "nethersx2",
+  "systems": [
+    {
+      "slug": "ps2",
+      "title": "PlayStation 2",
+      "short_title": "PS2",
+      "extensions": [
+        ".iso",
+        ".bin",
+        ".chd",
+        ".cso",
+        ".zso",
+        ".gz",
+        ".mdf",
+        ".img"
+      ],
+      "disc_based": true
+    }
+  ],
+  "displayPresetOptions": [
+    "Resolution",
+    "ShowFPS",
+    "LSFG"
+  ]
+}

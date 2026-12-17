@@ -67,6 +67,13 @@ DEFINES	+=	-DGS_RENDERER=12
 endif
 endif
 
+ifeq ($(WOPLAY_MODULE),1)
+DEFINES += -DWOPLAY_MODULE
+WO_SDK := $(TOPDIR)/../GBAStationEX/build/native-vulkan-switch
+WO_LIBS := $(WO_SDK)/libwoplay_nx_module.a $(WO_SDK)/vulkan-menu.o $(WO_SDK)/libwoplay_native.a \
+           $(WO_SDK)/sdk/libgbs_emulation.a $(WO_SDK)/sdk/libgbs_core_common.a
+endif
+
 CFLAGS	:=	-g -Wall -O3 -ffunction-sections -fno-omit-frame-pointer $(LTOFLAGS) \
 			$(ARCH) $(DEFINES)
 CFLAGS	+=	$(INCLUDE)
@@ -134,6 +141,9 @@ endif
 endif
 
 #---------------------------------------------------------------------------------
+ifeq ($(WOPLAY_MODULE),1)
+LIBS := -Wl,--start-group $(WO_LIBS) $(LIBS) -lmbedcrypto -lexpat -lzstd -lz -lnx -Wl,--end-group
+endif
 ifneq ($(BUILD),$(notdir $(CURDIR)))
 #---------------------------------------------------------------------------------
 
@@ -227,7 +237,7 @@ $(OUTPUT).nro	:	$(OUTPUT).elf
 endif
 
 # Relink when the prebuilt storage archives change, not only on source edits.
-$(OUTPUT).elf	:	$(OFILES) $(STORAGE_LIBS) $(DEKO3D_LIBS)
+$(OUTPUT).elf	:	$(OFILES) $(STORAGE_LIBS) $(DEKO3D_LIBS) $(WO_LIBS)
 
 $(OFILES_SRC)	: $(HFILES_BIN)
 $(OFILES_SRC)	: $(TOPDIR)/Makefile

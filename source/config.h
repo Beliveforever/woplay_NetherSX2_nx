@@ -31,15 +31,22 @@
 // On-SD layout. Paths are plain absolute SD paths (no "sdmc:" prefix): the core's
 // PCSX2 FileSystem treats a colon as a scheme, and libnx resolves "/..." to the SD
 // root, keeping the core off its Java FileHelper (SAF) bridge.
+#ifdef WOPLAY_MODULE
+#define DATA_ROOT      "/WoPlay/system/nethersx2"
+#define RESOURCES_DIR  "/WoPlay/modules/nethersx2/resources"
+#define CHEATS_DIR     DATA_ROOT "/cheats"
+#define BIOS_DIR       "/WoPlay/system/ps2"
+#else
 #define DATA_ROOT      "/switch/nethersx2"
 #define RESOURCES_DIR  DATA_ROOT "/resources"
 #define CHEATS_DIR     DATA_ROOT "/cheats"
 #define BIOS_DIR       DATA_ROOT "/bios"
+#endif
 #define CACHE_DIR      DATA_ROOT "/cache"
 #define PREFS_NAME     "nethersx2.ini"
 #define PREFS_PATH     DATA_ROOT "/" PREFS_NAME
 // Lossless.dll: the folder homebrew share first, then NetherSX2's own.
-#define LSFG_SHARED_DLL_PATH "/config/lsfg/Lossless.dll"
+#define LSFG_SHARED_DLL_PATH "/WoPlay/system/common/lsfg/Lossless.dll"
 #define LSFG_DLL_PATH        DATA_ROOT "/lsfg/Lossless.dll"
 
 // Default boot disc if prefs (EmuCore/DiscPath) don't override it.

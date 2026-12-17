@@ -1,3 +1,6 @@
+#if defined(__SWITCH__) && !defined(__SWITCH2__)
+#include "../../GBAStationEX/tools/cores/native/nx_module.h"
+#endif
 /* error.c -- error handler
  *
  * Copyright (C) 2021 fgsfds, Andy Nguyen
@@ -22,6 +25,12 @@ void fatal_error(const char *fmt, ...) {
   va_start(list, fmt);
   vsnprintf(msg, sizeof(msg), fmt, list);
   va_end(list);
+#ifdef WOPLAY_MODULE
+  if (wo_nx_active()) {
+    wo_nx_close(msg);
+    exit(1);
+  }
+#endif
 
 #ifdef USE_DEKO3D
   svcExitProcess();
